@@ -44,11 +44,11 @@ const T = {
   pcs: { tj: 'дона', ru: 'шт', uz: 'dona', en: 'pcs' },
   sale: { tj: 'Аксия', ru: 'Акция', uz: 'Aksiya', en: 'Sale' },
   resume: { tj: 'Барои идома клик кунед', ru: 'Кликните, чтобы продолжить', uz: 'Davom etish uchun bosing', en: 'Click to continue' },
-  sample: { tj: 'Маълумоти намунавӣ: молҳо ва нархҳо шартӣ', ru: 'Демо-данные: товары и цены условные', uz: 'Namuna ma’lumot: mahsulot va narxlar shartli', en: 'Sample data: products and prices are placeholders' },
+  sample: { tj: 'Аксияҳо аз Instagram-и Амид; дигар молҳо ва нархҳо шартӣ', ru: 'Акции взяты из Instagram «Амид»; остальные товары и цены условные', uz: 'Aksiyalar Amid Instagramidan; boshqa mahsulot va narxlar shartli', en: 'Deals are from Amid’s Instagram; other products and prices are placeholders' },
   here: { tj: 'Мол дар ин ҷост', ru: 'Товар здесь', uz: 'Mahsulot shu yerda', en: 'The product is here' },
   gfx: { tj: 'Графика', ru: 'Графика', uz: 'Grafika', en: 'Graphics' },
   noGfx: { tj: 'Браузер 3D-ро дастгирӣ намекунад', ru: 'Браузер не поддерживает 3D-графику (нужен WebGPU или WebGL2)', uz: 'Brauzer 3D grafikani qo‘llamaydi', en: 'This browser cannot show 3D (needs WebGPU or WebGL2)' },
-  promo: { tj: 'Аксияҳо', ru: 'Акции', uz: 'Aksiyalar', en: 'Deals' },
+  promo: { tj: 'Аксияи ҳафта', ru: 'Акция недели', uz: 'Hafta aksiyasi', en: 'Deal of the week' },
   welcome: { tj: 'Хуш омадед', ru: 'Добро пожаловать', uz: 'Xush kelibsiz', en: 'Welcome' },
   exit: { tj: 'Баромадгоҳ', ru: 'Выход', uz: 'Chiqish', en: 'Exit' },
 };
@@ -67,6 +67,8 @@ for (const p of PRODUCTS) (BYCAT[p.cat] ||= []).push(p);
 const PROMOS = PRODUCTS.filter((p) => p.old && p.shape !== 'fruit');
 document.documentElement.style.setProperty('--brand', STORE.brandColor);
 document.documentElement.style.setProperty('--accent', STORE.accent);
+document.documentElement.style.setProperty('--brand-dark', STORE.brandDark || STORE.brandColor);
+const pct = (p) => Math.round((1 - p.price / p.old) * 100);
 
 // ---------------------------------------------------------------- сцена
 const W = STORE.size.w, D = STORE.size.d, H = STORE.size.h;
@@ -185,7 +187,7 @@ function drawPack(p) {
 }
 function drawTag(p) {
   return canvasTex(256, 140, (ctx, w, h) => {
-    ctx.fillStyle = p.old ? STORE.accent : '#ffffff'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = STORE.brandColor; ctx.fillRect(0, 0, w, 14);
     ctx.fillStyle = '#1d2024'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.font = `600 19px ${FONT}`;
@@ -193,15 +195,17 @@ function drawTag(p) {
     const unit = p.unit === 'kg' ? '/' + t('kg') : '';
     ctx.textBaseline = 'alphabetic';
     fitText(ctx, p.price.toFixed(2) + unit, p.old ? 150 : 236, 50);
-    ctx.fillStyle = p.old ? STORE.brandColor : '#1d2024';
+    ctx.fillStyle = p.old ? (STORE.brandDark || STORE.brandColor) : '#1d2024';
     ctx.fillText(p.price.toFixed(2) + unit, 10, h - 14);
     ctx.font = `600 16px ${FONT}`; ctx.fillStyle = '#1d2024';
     ctx.textAlign = 'right'; ctx.fillText(L(STORE.currency), w - 10, h - 14);
     if (p.old) {
-      ctx.font = `600 20px ${FONT}`; ctx.fillStyle = '#6b5a00';
+      ctx.fillStyle = STORE.accent; ctx.beginPath(); ctx.roundRect(w - 92, 18, 84, 34, 17); ctx.fill();
+      ctx.fillStyle = '#1d2024'; ctx.textAlign = 'center'; ctx.font = `800 22px ${FONT}`; ctx.fillText('−' + pct(p) + '%', w - 50, 43);
+      ctx.textAlign = 'right'; ctx.font = `600 20px ${FONT}`; ctx.fillStyle = '#6b6f75';
       const s = p.old.toFixed(2); const tw = ctx.measureText(s).width;
       ctx.fillText(s, w - 10, h - 44);
-      ctx.strokeStyle = STORE.brandColor; ctx.lineWidth = 3;
+      ctx.strokeStyle = '#d62f2f'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(w - 12 - tw, h - 51); ctx.lineTo(w - 8, h - 51); ctx.stroke();
     }
   });
@@ -332,7 +336,7 @@ function buildRoom() {
   addBox('brand', 0, 3.55, -D / 2 + 0.02, W, 0.5, 0.04);
   // светильники
   for (let x = -15; x <= 15; x += 3) for (let z = -12; z <= 12; z += 3) addBox('led', x, H - 0.02, z, 1.2, 0.04, 0.3);
-  sign(STORE.name + ' · ' + L(STORE.tagline), 6.4, 0.9, -5, 3.25, -D / 2 + 0.05, 0);
+  sign(() => STORE.name + ' · ' + L(STORE.slogan), 7.2, 0.9, -5, 3.25, -D / 2 + 0.05, 0);
   sign(() => STORE.name + ' · ' + t('welcome'), 5.6, 0.8, 13, 3.3, D / 2 - 0.05, Math.PI);
   sign(() => t('exit'), 1.6, 0.4, 10.4, 2.9, D / 2 - 0.05, Math.PI, { bg: '#1f9d55' });
 }
@@ -666,7 +670,7 @@ function renderAim() {
   if (aim && !panelOpen) {
     const p = PBY[aim.pid];
     const unit = p.unit === 'kg' ? ' / ' + t('kg') : '';
-    el.innerHTML = `<div class="nm">${esc(L(p.n))}</div><div><span class="pr">${esc(fmt(p.price))}${esc(unit)}</span>${p.old ? `<span class="old">${esc(fmt(p.old))}</span><span class="sale">${esc(t('sale'))}</span>` : ''}</div><div class="k">${isTouch ? '' : '<kbd>E</kbd> '}${esc(t('take'))}</div>`;
+    el.innerHTML = `<div class="nm">${esc(L(p.n))}</div><div><span class="pr">${esc(fmt(p.price))}${esc(unit)}</span>${p.old ? `<span class="old">${esc(fmt(p.old))}</span><span class="sale">−${pct(p)}%</span>` : ''}</div><div class="k">${isTouch ? '' : '<kbd>E</kbd> '}${esc(t('take'))}</div>`;
     el.classList.remove('hide');
   } else if (nearCo && !panelOpen) {
     el.innerHTML = `<div class="nm">${esc(t('checkout'))} ${nearCo.num}</div><div class="k">${nearCo.open ? (basket.size ? (isTouch ? '' : '<kbd>E</kbd> ') + esc(t('payHere')) : esc(t('pickFirst'))) : esc(t('closed'))}</div>`;
@@ -762,7 +766,7 @@ function goTo(pid) {
   player.pos.x = pos.x; player.pos.z = pos.z;
   const dx = s.pos.x - pos.x, dz = s.pos.z - pos.z;
   player.yaw = Math.atan2(-dx, -dz);
-  player.pitch = Math.atan2(s.pos.y + 0.1 - player.pos.y, Math.hypot(dx, dz));
+  player.pitch = Math.atan2(s.pos.y + dims(PBY[pid])[1] / 2 - player.pos.y, Math.hypot(dx, dz));
   marker.position.copy(s.pos); markerY = s.pos.y + dims(PBY[pid])[1] + 0.3; marker.visible = true; markerT = 12;
   closePanels();
   toast(t('here') + ': ' + L(PBY[pid].n));
@@ -855,6 +859,7 @@ function applyLang() {
   try { localStorage.setItem('amid3d-lang', lang); } catch {}
   $('t-title').textContent = t('title');
   $('t-intro').textContent = t('intro');
+  $('t-slogan').textContent = L(STORE.slogan);
   $('t-sample').textContent = t('sample');
   $('logoName').textContent = STORE.name; $('hudName').textContent = STORE.name;
   $('logoSub').textContent = L(STORE.tagline) + ' · ' + L(STORE.city);
