@@ -5,3 +5,7 @@
 - Сайт: https://shotabekov.github.io/amid-3d/
 - Все данные магазина (бренд, товары, цены, планировка) — в `store-config.js`. Акционные товары и цены взяты из Instagram @market_amid, остальные пока условные.
 - Графика: three.js (WebGPU, автоматически WebGL2 на старых устройствах).
+
+## Модели людей
+- `models/person.glb` — персонаж Michelle (Mixamo / Adobe), из примеров three.js.
+- `models/anims.glb` — анимации Idle и Walk со скелета Soldier (Mixamo), из примеров three.js. Анимации переносятся на модель в браузере.

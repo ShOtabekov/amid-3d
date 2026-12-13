@@ -1,6 +1,8 @@
 // АМИД 3D — интерактивный супермаркет. Весь магазин строится кодом из store-config.js.
 import * as THREE from 'three/webgpu';
 import { STORE, CATEGORIES, PRODUCTS, LAYOUT } from './store-config.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 // ---------------------------------------------------------------- тексты интерфейса
 const T = {
@@ -548,6 +550,7 @@ function person(c, x, z, yaw, path) {
 }
 function animatePeople(dt, time) {
   for (const o of people) {
+    o.mixer?.update(dt);
     o.torso.scale.y = 1 + Math.sin(time * 2 + o.phase) * 0.012;
     if (o.path) {
       const tgt = o.path[o.pi];
@@ -569,6 +572,7 @@ function animatePeople(dt, time) {
       let rel = (d < 7 ? Math.atan2(px, pz) : o.baseYaw) - o.baseYaw;
       rel = Math.max(-1, Math.min(1, Math.atan2(Math.sin(rel), Math.cos(rel))));
       o.headG.rotation.y += (rel - o.headG.rotation.y) * Math.min(1, dt * 4);
+      if (o.model) o.model.rotation.y += (rel * 0.6 - o.model.rotation.y) * Math.min(1, dt * 3);
       if (o.wave > 0) { o.wave -= dt; o.arms[1].rotation.z = 2.5 + Math.sin(time * 10) * 0.35; o.arms[1].rotation.x = 0; }
       else if (o.scan > 0) { o.scan -= dt; o.arms[0].rotation.x = -1.2 + Math.sin(time * 9) * 0.4; o.arms[1].rotation.z *= 0.8; }
       else { o.arms[1].rotation.z *= 0.85; o.arms[0].rotation.x *= 0.85; }
@@ -985,6 +989,69 @@ function loop() {
   updateBubble();
   renderer.render(scene, camera);
 }
+// реалистичные люди: модель человека (Mixamo) + анимации, перенесённые со скелета-донора по мировым поворотам
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
+function bonesOf(root) { const m = {}; root.traverse((b) => { if (b.name.startsWith('mixamorig')) m[b.name] = b; }); return m; }
+function poseWorld(root, mixer, clip) {
+  mixer.stopAllAction(); mixer.clipAction(clip).play(); mixer.setTime(0);
+  root.updateMatrixWorld(true);
+  const out = {}; for (const [n, b] of Object.entries(bonesOf(root))) out[n] = b.getWorldQuaternion(new THREE.Quaternion());
+  mixer.stopAllAction(); return out;
+}
+// фартук кассира с логотипом
+const apron = (() => {
+  const tex = canvasTex(256, 384, (ctx, w, h) => {
+    ctx.fillStyle = STORE.brandColor; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    fitText(ctx, STORE.name, w - 60, 64); ctx.fillText(STORE.name, w / 2, h * 0.22);
+    ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(30, h * 0.55, w - 60, 8);
+  });
+  const g = new THREE.Group();
+  const front = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.62, 0.015), [M.brand, M.brand, M.brand, M.brand, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }), M.brand]);
+  front.position.set(0, 1.0, 0.135); front.rotation.x = -0.06; g.add(front);
+  for (const sx of [-0.09, 0.09]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.2, 0.01), M.brand); st.position.set(sx, 1.37, 0.12); g.add(st); }
+  return g;
+})();
+async function loadHumans() {
+  const loader = new GLTFLoader();
+  const [man, an] = await Promise.all([loader.loadAsync('models/person.glb'), loader.loadAsync('models/anims.glb')]);
+  const clip = (list, n) => list.find((c) => c.name.toLowerCase() === n);
+  const strip = (c) => { c.tracks = c.tracks.filter((tr) => tr.name.endsWith('.quaternion')); return c; };
+  const sT = strip(clip(an.animations, 'tpose')), sWalk = strip(clip(an.animations, 'walk')), sIdle = strip(clip(an.animations, 'idle'));
+  const tT = strip(clip(man.animations, 'tpose'));
+  man.scene.updateMatrixWorld(true);
+  const h = new THREE.Box3().setFromObject(man.scene).getSize(new THREE.Vector3()).y || 1.7;
+  for (const o of people) {
+    const m = SkeletonUtils.clone(man.scene);
+    m.traverse((c) => { if (c.isMesh) c.frustumCulled = false; });
+    const target = o.path ? 1.6 + Math.random() * 0.1 : 1.64;
+    m.scale.setScalar(target / h);
+    const src = an.scene.clone(true); src.visible = false; src.rotation.y = Math.PI; // донор смотрит в другую сторону
+    const holder = new THREE.Group(); holder.add(m, src);
+    for (const c of o.g.children) c.visible = false;
+    o.g.add(holder); o.model = holder;
+    if (!o.path) holder.add(apron.clone());
+    o.g.updateMatrixWorld(true);
+    const tMix = new THREE.AnimationMixer(m), sMix = new THREE.AnimationMixer(src);
+    const tRest = poseWorld(m, tMix, tT), sRest = poseWorld(src, sMix, sT);
+    const tb = bonesOf(m), sb = bonesOf(src);
+    const map = [];
+    m.traverse((b) => { if (tb[b.name] === b && sb[b.name] && tRest[b.name] && sRest[b.name]) map.push({ t: b, s: sb[b.name], off: sRest[b.name].clone().invert().multiply(tRest[b.name]) }); });
+    const act = sMix.clipAction(o.path ? sWalk : sIdle);
+    act.timeScale = o.path ? o.speed / 1.1 : 0.9 + Math.random() * 0.2;
+    act.time = Math.random() * act.getClip().duration;
+    act.play();
+    o.mixer = { update(dt) {
+      sMix.update(dt); src.updateMatrixWorld(true);
+      for (const { t, s, off } of map) {
+        s.getWorldQuaternion(_qa).multiply(off);
+        t.parent.getWorldQuaternion(_qb).invert();
+        t.quaternion.copy(_qb.multiply(_qa));
+        t.updateMatrixWorld(false);
+      }
+    } };
+  }
+}
 async function start() {
   applyLang();
   try { await Promise.race([document.fonts.load(`800 40px "Noto Sans"`), new Promise((r) => setTimeout(r, 2500))]); await document.fonts.load(`600 20px "Noto Sans"`); } catch {}
@@ -1000,6 +1067,7 @@ async function start() {
   applyLang();
   $('enter').disabled = false;
   $('loadInfo').textContent = `${t('gfx')}: ${gfxName} · ${PRODUCTS.length} SKU · ${Object.values(prod).reduce((a, r) => a + r.inst.length, 0)} 3D`;
+  loadHumans().catch((e) => console.warn('humans not loaded', e));
   window.__amid = { player, basket, prod, checkouts, goTo, takeItem, get aim() { return aim; }, gfx: gfxName };
 }
 start();

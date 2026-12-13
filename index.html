@@ -107,7 +107,11 @@ kbd{display:inline-block;min-width:26px;text-align:center;padding:2px 7px;border
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}#toast{transition:none}}
 </style>
 <script type="importmap">
-{ "imports": { "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.176.0/build/three.webgpu.min.js" } }
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.176.0/build/three.webgpu.min.js",
+  "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.176.0/build/three.webgpu.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.176.0/examples/jsm/"
+} }
 </script>
 </head>
 <body>
