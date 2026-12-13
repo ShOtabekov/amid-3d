@@ -544,7 +544,7 @@ function person(c, x, z, yaw, path) {
   if (c.cap) { const badge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.01), M.white); badge.position.set(0.09, 1.32, 0.145); g.add(badge); }
   g.position.set(x, 0, z); g.rotation.y = yaw;
   scene.add(g);
-  const o = { g, legs, arms, headG, torso, path, pi: 0, phase: Math.random() * 6, baseYaw: yaw, wave: 0, scan: 0, speed: 0.75 + Math.random() * 0.3 };
+  const o = { g, legs, arms, headG, torso, path, cfg: c, pi: 0, phase: Math.random() * 6, baseYaw: yaw, wave: 0, scan: 0, speed: 0.75 + Math.random() * 0.3 };
   people.push(o);
   return o;
 }
@@ -611,7 +611,7 @@ function buildStore() {
     }
   }
   // покупатели
-  person({ shirt: '#2b6cb0', pants: '#1a202c', hair: '#1a1a1a', skin: '#c68b62' }, -10, 4.8, 0, [[-10, 4.8], [-10, -10.6], [-2, -10.6], [-2, 4.8]]);
+  person({ shirt: '#1b1e2c', pants: '#26262a', hair: '#1a1a1a', skin: '#c0926f', model: 'me' }, -10, 4.8, 0, [[-10, 4.8], [-10, -10.6], [-2, -10.6], [-2, 4.8]]);
   person({ shirt: '#d69e2e', pants: '#4a5568', hair: '#3b2a1e', skin: '#e0b090' }, 6.5, -10.6, 0, [[6.5, -10.6], [6.5, 4.8], [2, 4.8], [2, -10.6]]);
   person({ shirt: '#805ad5', pants: '#2d3748', hair: '#111', skin: '#b97a56' }, 12, -11, 0, [[12, -11], [16, -11], [16, 5.5], [12, 5.5]]);
 }
@@ -992,6 +992,27 @@ function loop() {
 // реалистичные люди: модель человека (Mixamo) + анимации, перенесённые со скелета-донора по мировым поворотам
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 function bonesOf(root) { const m = {}; root.traverse((b) => { if (b.name.startsWith('mixamorig')) m[b.name] = b; }); return m; }
+// T-поза из позы привязки (для моделей без клипа TPose, напр. наш аватар me.glb)
+function tposeWorld(root) {
+  const b = bonesOf(root), p = new THREE.Vector3(), q = new THREE.Vector3(), r = new THREE.Quaternion(), w = new THREE.Quaternion();
+  const fix = (from, to, dir) => {
+    const a = b['mixamorig' + from], c = b['mixamorig' + to]; if (!a || !c) return;
+    root.updateMatrixWorld(true);
+    a.getWorldPosition(p); c.getWorldPosition(q);
+    const rootQ = root.getWorldQuaternion(new THREE.Quaternion());
+    r.setFromUnitVectors(q.sub(p).normalize(), dir.clone().applyQuaternion(rootQ));
+    a.getWorldQuaternion(w); w.premultiply(r);
+    a.parent.getWorldQuaternion(r).invert(); a.quaternion.copy(r.multiply(w));
+  };
+  const X = new THREE.Vector3(1, 0, 0), D = new THREE.Vector3(0, -1, 0);
+  for (const [s, x] of [['Left', X], ['Right', X.clone().negate()]]) {
+    fix(s + 'Arm', s + 'ForeArm', x); fix(s + 'ForeArm', s + 'Hand', x); fix(s + 'Hand', s + 'HandMiddle1', x);
+    fix(s + 'UpLeg', s + 'Leg', D); fix(s + 'Leg', s + 'Foot', D);
+  }
+  root.updateMatrixWorld(true);
+  const out = {}; for (const [n, bn] of Object.entries(b)) out[n] = bn.getWorldQuaternion(new THREE.Quaternion());
+  return out;
+}
 function poseWorld(root, mixer, clip) {
   mixer.stopAllAction(); mixer.clipAction(clip).play(); mixer.setTime(0);
   root.updateMatrixWorld(true);
@@ -1014,18 +1035,21 @@ const apron = (() => {
 })();
 async function loadHumans() {
   const loader = new GLTFLoader();
-  const [man, an] = await Promise.all([loader.loadAsync('models/person.glb'), loader.loadAsync('models/anims.glb')]);
+  const [man, an, me] = await Promise.all([loader.loadAsync('models/person.glb'), loader.loadAsync('models/anims.glb'),
+    loader.loadAsync('models/me.glb').catch(() => null)]);
   const clip = (list, n) => list.find((c) => c.name.toLowerCase() === n);
   const strip = (c) => { c.tracks = c.tracks.filter((tr) => tr.name.endsWith('.quaternion')); return c; };
   const sT = strip(clip(an.animations, 'tpose')), sWalk = strip(clip(an.animations, 'walk')), sIdle = strip(clip(an.animations, 'idle'));
   const tT = strip(clip(man.animations, 'tpose'));
   man.scene.updateMatrixWorld(true);
   const h = new THREE.Box3().setFromObject(man.scene).getSize(new THREE.Vector3()).y || 1.7;
+  const hMe = me ? new THREE.Box3().setFromObject(me.scene).getSize(new THREE.Vector3()).y : 1.8;
   for (const o of people) {
-    const m = SkeletonUtils.clone(man.scene);
+    const isMe = o.cfg?.model === 'me' && me;
+    const m = SkeletonUtils.clone((isMe ? me : man).scene);
     m.traverse((c) => { if (c.isMesh) c.frustumCulled = false; });
-    const target = o.path ? 1.6 + Math.random() * 0.1 : 1.64;
-    m.scale.setScalar(target / h);
+    const target = isMe ? 1.76 : o.path ? 1.6 + Math.random() * 0.1 : 1.64;
+    m.scale.setScalar(target / (isMe ? hMe : h));
     const src = an.scene.clone(true); src.visible = false; src.rotation.y = Math.PI; // донор смотрит в другую сторону
     const holder = new THREE.Group(); holder.add(m, src);
     for (const c of o.g.children) c.visible = false;
@@ -1033,7 +1057,7 @@ async function loadHumans() {
     if (!o.path) holder.add(apron.clone());
     o.g.updateMatrixWorld(true);
     const tMix = new THREE.AnimationMixer(m), sMix = new THREE.AnimationMixer(src);
-    const tRest = poseWorld(m, tMix, tT), sRest = poseWorld(src, sMix, sT);
+    const tRest = isMe ? tposeWorld(m) : poseWorld(m, tMix, tT), sRest = poseWorld(src, sMix, sT);
     const tb = bonesOf(m), sb = bonesOf(src);
     const map = [];
     m.traverse((b) => { if (tb[b.name] === b && sb[b.name] && tRest[b.name] && sRest[b.name]) map.push({ t: b, s: sb[b.name], off: sRest[b.name].clone().invert().multiply(tRest[b.name]) }); });
@@ -1068,6 +1092,6 @@ async function start() {
   $('enter').disabled = false;
   $('loadInfo').textContent = `${t('gfx')}: ${gfxName} · ${PRODUCTS.length} SKU · ${Object.values(prod).reduce((a, r) => a + r.inst.length, 0)} 3D`;
   loadHumans().catch((e) => console.warn('humans not loaded', e));
-  window.__amid = { player, basket, prod, checkouts, goTo, takeItem, get aim() { return aim; }, gfx: gfxName };
+  window.__amid = { player, people, basket, prod, checkouts, goTo, takeItem, get aim() { return aim; }, gfx: gfxName };
 }
 start();
